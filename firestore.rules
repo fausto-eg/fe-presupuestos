@@ -1,14 +1,31 @@
 rules_version = '2';
 
+// Datos históricos: users/{uid}/appData/main.
+// Evolución: users/{uid}/business/{area}/records/{recordId}.
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /users/{userId}/appData/{document} {
-      allow read, write: if request.auth != null
+    function authorized() {
+      return request.auth != null
         && request.auth.uid == "6PzCNXzDeDevVn9hj67IYgkwKNj1";
     }
-
-    match /{document=**} {
-      allow read, write: if false;
+    function validRecord() {
+      return request.resource.data.keys().hasAll(['id'])
+        && request.resource.data.id is string
+        && request.resource.data.id.size() > 0
+        && request.resource.data.id.size() <= 160;
     }
+    match /users/{userId}/appData/{document} {
+      allow read, write: if authorized() && userId == request.auth.uid;
+    }
+    match /users/{userId}/business/{area}/records/{recordId} {
+      allow read: if authorized() && userId == request.auth.uid;
+      allow create: if authorized() && userId == request.auth.uid
+        && validRecord() && request.resource.data.id == recordId;
+      allow update: if authorized() && userId == request.auth.uid
+        && validRecord() && request.resource.data.id == resource.data.id
+        && request.resource.data.id == recordId;
+      allow delete: if false;
+    }
+    match /{document=**} { allow read, write: if false; }
   }
 }

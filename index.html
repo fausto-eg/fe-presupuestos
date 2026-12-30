@@ -270,36 +270,42 @@ firebase.auth().onAuthStateChanged(async user=>{const gate=$('authGate');if(!use
 document.getElementById("logoutBtn")?.addEventListener("click",()=>firebase.auth().signOut());let installPrompt;const installButton=$("installBtn");window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();installPrompt=e;installButton.hidden=false});installButton.onclick=async()=>{if(installPrompt){installPrompt.prompt();await installPrompt.userChoice;installPrompt=null;installButton.hidden=true}};if("serviceWorker" in navigator && location.protocol!=="file:"){navigator.serviceWorker.register("./sw.js").catch(()=>{})}
 </script><script>function refreshExecutiveDashboard(){if(!db||!Array.isArray(db.quotes))return;const quotes=db.quotes;const total=quotes.reduce((s,q)=>s+(Number(q.total)||0),0);const collected=quotes.reduce((s,q)=>s+sumPayments(q),0);const pending=quotes.reduce((s,q)=>s+Math.max(0,(Number(q.total)||0)-sumPayments(q)),0);const services=quotes.reduce((s,q)=>s+serviceRevenueShare(q),0);const materials=quotes.reduce((s,q)=>s+(Number(q.materials)||0),0);const put=(id,value)=>{const el=document.getElementById(id);if(el)el.textContent=value};put("dashBudgetTotal",money(total));const mode=document.getElementById("homeIncomePeriod")?.value||"month",today=todayISO(),fromInput=document.getElementById("homeIncomeFrom"),toInput=document.getElementById("homeIncomeTo"),from=mode==="year"?today.slice(0,4)+"-01-01":mode==="custom"?(fromInput.value||today.slice(0,7)+"-01"):today.slice(0,7)+"-01",to=mode==="custom"?(toInput.value||today):today,profit=quotes.flatMap(q=>allocateServiceIncome(q)).filter(p=>p.date>=from&&p.date<=to).reduce((sum,p)=>sum+(Number(p.serviceIncome)||0),0);put("dashCollectedTotal",money(profit));const profitCaption=document.querySelector("#dashCollectedTotal").parentElement.querySelector(".stat-caption");if(profitCaption)profitCaption.textContent=mode==="month"?"Ganancia neta de este mes":mode==="year"?"Ganancia neta de este año":"Ganancia neta del período elegido";put("dashPendingTotal",money(pending));put("dashQuoteCount",String(quotes.length));put("dashServiceEstimate",money(services));put("dashMaterialsEstimate",money(materials));const events=[];quotes.forEach(q=>{events.push({kind:"quote",date:q.date||"",number:q.number||"Presupuesto",client:q.client||"Sin cliente",amount:q.total||0});(q.payments||[]).forEach(p=>events.push({kind:"payment",date:p.date||q.date||"",number:q.number||"Presupuesto",client:q.client||"Sin cliente",amount:p.amount||0,detail:p.detail||""}))});events.sort((a,b)=>(new Date(String(b.date)+"T12:00:00").getTime()||0)-(new Date(String(a.date)+"T12:00:00").getTime()||0));const box=document.getElementById("recentActivity");if(!box)return;if(!events.length){box.innerHTML="<div class=empty>Todavía no hay actividad registrada.</div>";return}box.innerHTML=events.slice(0,5).map(e=>"<div class=activity-row><span class=activity-icon aria-hidden=true>"+(e.kind==="payment"?"$":"↗")+"</span><div class=activity-copy><strong>"+(e.kind==="payment"?"Cobro registrado":"Presupuesto guardado")+" · "+esc(e.number)+"</strong><small>"+esc(e.client)+(e.detail?" · "+esc(e.detail):"")+" · "+dateFmt(e.date)+"</small></div><span class=activity-value>"+money(e.amount)+"</span></div>").join("")}refreshExecutiveDashboard();setInterval(refreshExecutiveDashboard,1200)</script><script>function organizeDashboard(){const home=document.getElementById("homePage"),content=document.getElementById("analysisContent");if(!home||!content||content.dataset.ready)return;const kpis=home.querySelector(".dashboard-kpis"),sub=home.querySelector(".dashboard-subgrid"),grid=home.querySelector(".dashboard-main-grid");if(!kpis||!sub||!grid)return;const budget=document.getElementById("dashBudgetTotal").closest(".dashboard-stat"),collected=document.getElementById("dashCollectedTotal").closest(".dashboard-stat"),pending=document.getElementById("dashPendingTotal").closest(".dashboard-stat"),count=document.getElementById("dashQuoteCount").closest(".dashboard-stat"),earnings=document.getElementById("dashServiceEstimate").closest(".dashboard-stat"),materials=document.getElementById("dashMaterialsEstimate").closest(".dashboard-stat");collected.querySelector("small").textContent="Ganancias cobradas";collected.querySelector(".stat-caption").textContent="Ganancia neta del período";earnings.querySelector("small").textContent="Ganancias estimadas";earnings.querySelector(".stat-caption").textContent="Trabajos y servicios, sin materiales";kpis.replaceChildren(collected,earnings);const details=document.createElement("details");details.className="analysis-summary";const summary=document.createElement("summary");summary.textContent="Ver total facturado, saldo pendiente, cantidad de presupuestos y materiales";const other=document.createElement("div");other.className="dashboard-kpis";other.append(budget,pending,count,materials);details.append(summary,other);content.append(details,grid);sub.remove();home.querySelector(".dashboard-heading p").textContent="Tus ganancias y presupuestos recientes";const period=document.getElementById("homeIncomePeriod"),fromField=document.getElementById("homeIncomeFrom"),toField=document.getElementById("homeIncomeTo");fromField.value=todayISO().slice(0,7)+"-01";toField.value=todayISO();const syncPeriod=()=>{document.querySelectorAll(".home-period-date").forEach(x=>x.hidden=period.value!=="custom");refreshExecutiveDashboard()};period.addEventListener("change",syncPeriod);fromField.addEventListener("change",refreshExecutiveDashboard);toField.addEventListener("change",refreshExecutiveDashboard);syncPeriod();const expensePanel=document.querySelector('#adminPage details.analysis-summary:nth-of-type(2)');if(expensePanel){expensePanel.open=false;const title=expensePanel.querySelector('summary');if(title)title.textContent='Gastos de trabajos';content.append(expensePanel)}content.dataset.ready="1"}organizeDashboard();setTimeout(organizeDashboard,250);</script>
 <script>
-// Registro de cobros aislado del resto de la inicialización de la aplicación.
+// Registro de cobros: handler conectado después de inicializar la aplicación.
 (function(){
  const button=document.getElementById('saveSelectedPayment');
  if(!button)return;
- button.addEventListener('click',function(){
+ button.onclick=function(){
+  const status=document.getElementById('paymentStatus');
   try{
-   const q=db.quotes.find(x=>x.id===document.getElementById('paymentQuoteSelect').value);
-   const status=document.getElementById('paymentStatus');
+   const quoteSelect=document.getElementById('paymentQuoteSelect');
+   const q=db.quotes.find(x=>x.id===quoteSelect.value);
    if(!q){status.textContent='Seleccioná un presupuesto pendiente.';return;}
-   const amount=Number(document.getElementById('selectedPaymentAmount').value)||0;
-   const date=document.getElementById('selectedPaymentDate').value;
-   const detail=document.getElementById('selectedPaymentDetail').value.trim();
-   const method=document.getElementById('selectedPaymentMethod').value;
-   const plan=Array.isArray(q.paymentPlan)&&q.paymentPlan.length?q.paymentPlan:[{id:'legacy-total',label:'Cuota única / saldo general',amount:Number(q.total)||0}];const installment=plan.find(x=>x.id===document.getElementById('selectedInstallment')?.value)||plan[0];const installmentPaid=(q.payments||[]).filter(p=>p.installmentId===installment.id||(!p.installmentId&&installment.id==='legacy-total')).reduce((n,p)=>n+Number(p.amount||0),0);const pending=Math.max(0,Number(installment.amount)-installmentPaid);
-   if(amount<=0){status.textContent='Ingresá un importe mayor que cero.';document.getElementById('selectedPaymentAmount').focus();return;}
-   if(!date){status.textContent='Elegí la fecha del cobro.';document.getElementById('selectedPaymentDate').focus();return;}
-   if(amount>pending+0.005){status.textContent='El saldo pendiente de esta cuota es '+money(pending)+'.';document.getElementById('selectedPaymentAmount').focus();return;}
+   const amountInput=document.getElementById('selectedPaymentAmount');
+   const dateInput=document.getElementById('selectedPaymentDate');
+   const detailInput=document.getElementById('selectedPaymentDetail');
+   const methodInput=document.getElementById('selectedPaymentMethod');
+   const installmentSelect=document.getElementById('selectedInstallment');
+   const amount=Number(amountInput.value),date=dateInput.value;
+   const detail=detailInput.value.trim(),method=methodInput.value;
+   const plan=Array.isArray(q.paymentPlan)&&q.paymentPlan.length?q.paymentPlan:[{id:'legacy-total',label:'Cuota única / saldo general',amount:Number(q.total)||0}];
+   const installment=plan.find(x=>String(x.id)===String(installmentSelect?.value))||plan[0];
+   const installmentPaid=(q.payments||[]).filter(p=>p.installmentId===installment.id||(!p.installmentId&&installment.id==='legacy-total')).reduce((n,p)=>n+(Number(p.amount)||0),0);
+   const balance=Math.max(0,Number(installment.amount)-installmentPaid);
+   if(!Number.isFinite(amount)||amount<=0){status.textContent='Ingresá un importe mayor que cero.';amountInput.focus();return;}
+   if(!date){status.textContent='Elegí la fecha del cobro.';dateInput.focus();return;}
+   if(amount>balance+0.005){status.textContent='El saldo pendiente de esta cuota es '+money(balance)+'.';amountInput.focus();return;}
    q.payments=Array.isArray(q.payments)?q.payments:[];
    q.payments.push({amount,date,detail,method,installmentId:installment.id,installmentLabel:installment.label});
    if(sumPayments(q)>=Number(q.total||0)-0.005)q.status='Cobrado';
-   document.getElementById('selectedPaymentAmount').value='';
-   document.getElementById('selectedPaymentDetail').value='';
    persist();
+   amountInput.value='';detailInput.value='';
    renderPaymentChooser();
-   status.textContent='Cobro de '+money(amount)+' guardado en '+(q.number||'el presupuesto')+' ('+installment.label+').';
+   status.textContent='Cobro de '+money(amount)+' registrado correctamente en '+(q.number||'el presupuesto')+' ('+(installment.label||'cuota')+').';
   }catch(error){
    console.error('Error al registrar el cobro:',error);
-   document.getElementById('paymentStatus').textContent='No se pudo registrar el cobro. Revisá la conexión con Firebase e intentá nuevamente.';
+   status.textContent='Error al registrar el cobro: '+(error?.message||'revisá la consola y la conexión con Firebase');
   }
- });
+ };
 })();
 </script>
 </body></html>
